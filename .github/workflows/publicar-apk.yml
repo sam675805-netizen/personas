@@ -4,8 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Enlace publico de descarga del APK (Drive con enlace abierto o URL directa)"
+        description: "Enlace publico del APK completo, o de la primera parte si son dos"
         required: true
+      url2:
+        description: "Enlace de la segunda parte (dejar vacio si el APK es un solo archivo)"
+        required: false
+        default: ""
       tag:
         description: "Tag del release"
         required: true
@@ -37,28 +41,43 @@ jobs:
       - name: Traer el repositorio
         uses: actions/checkout@v4
 
-      - name: Descargar el APK desde el enlace
+      - name: Descargar el APK (una o dos partes)
         run: |
           set -euo pipefail
           f="${{ inputs.asset_name }}"
-          url="${{ inputs.url }}"
-          case "$url" in
-            *drive.google.com*|*docs.google.com*)
-              python3 -m pip install --quiet --disable-pip-version-check gdown || true
-              gdown "$url" -O "$f" || true
-              if [ ! -s "$f" ]; then
-                id=$(printf '%s' "$url" | sed -n 's#.*/d/\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
-                if [ -z "$id" ]; then
-                  id=$(printf '%s' "$url" | sed -n 's#.*[?&]id=\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
+
+          descargar() {
+            url="$1"
+            out="$2"
+            case "$url" in
+              *drive.google.com*|*docs.google.com*)
+                python3 -m pip install --quiet --disable-pip-version-check gdown || true
+                gdown "$url" -O "$out" || true
+                if [ ! -s "$out" ]; then
+                  id=$(printf '%s' "$url" | sed -n 's#.*/d/\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
+                  if [ -z "$id" ]; then
+                    id=$(printf '%s' "$url" | sed -n 's#.*[?&]id=\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
+                  fi
+                  echo "Reintento con descarga directa, id=$id"
+                  curl -fL --retry 3 --retry-delay 2 -o "$out" "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
                 fi
-                echo "Reintento con descarga directa, id=$id"
-                curl -fL --retry 3 --retry-delay 2 -o "$f" "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
-              fi
-              ;;
-            *)
-              curl -fL --retry 3 --retry-delay 2 -o "$f" "$url"
-              ;;
-          esac
+                ;;
+              *)
+                curl -fL --retry 3 --retry-delay 2 -o "$out" "$url"
+                ;;
+            esac
+            ls -l "$out"
+          }
+
+          descargar "${{ inputs.url }}" parte-1.bin
+
+          if [ -n "${{ inputs.url2 }}" ]; then
+            descargar "${{ inputs.url2 }}" parte-2.bin
+            cat parte-1.bin parte-2.bin > "$f"
+            echo "Unido: $(stat -c%s parte-1.bin) + $(stat -c%s parte-2.bin) = $(stat -c%s "$f") bytes"
+          else
+            mv parte-1.bin "$f"
+          fi
           ls -l "$f"
 
       - name: Comprobar tamano y sha256 antes de publicar
