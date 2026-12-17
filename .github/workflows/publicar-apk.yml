@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Enlace publico de descarga del APK (Drive con enlace abierto)"
+        description: "Enlace publico de descarga del APK (Drive con enlace abierto o URL directa)"
         required: true
       tag:
         description: "Tag del release"
@@ -40,8 +40,26 @@ jobs:
       - name: Descargar el APK desde el enlace
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet --disable-pip-version-check gdown
-          gdown --fuzzy "${{ inputs.url }}" -O "${{ inputs.asset_name }}"
+          f="${{ inputs.asset_name }}"
+          url="${{ inputs.url }}"
+          case "$url" in
+            *drive.google.com*|*docs.google.com*)
+              python3 -m pip install --quiet --disable-pip-version-check gdown || true
+              gdown "$url" -O "$f" || true
+              if [ ! -s "$f" ]; then
+                id=$(printf '%s' "$url" | sed -n 's#.*/d/\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
+                if [ -z "$id" ]; then
+                  id=$(printf '%s' "$url" | sed -n 's#.*[?&]id=\([A-Za-z0-9_-]\{10,\}\).*#\1#p')
+                fi
+                echo "Reintento con descarga directa, id=$id"
+                curl -fL --retry 3 --retry-delay 2 -o "$f" "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
+              fi
+              ;;
+            *)
+              curl -fL --retry 3 --retry-delay 2 -o "$f" "$url"
+              ;;
+          esac
+          ls -l "$f"
 
       - name: Comprobar tamano y sha256 antes de publicar
         run: |
