@@ -1,0 +1,1 @@
+Clásico conserva la detección de la v4. Vistas nativas analiza la imagen completa y un detalle central a 1.5× o 2× desde la misma cámara. Puedes comparar ambas opciones sin internet. Si el motor nuevo no arranca, la app vuelve a Clásico. Versión de prueba para Android ARM64.
