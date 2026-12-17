@@ -1,0 +1,80 @@
+name: Publicar APK en el release
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Enlace publico de descarga del APK (Drive con enlace abierto)"
+        required: true
+      tag:
+        description: "Tag del release"
+        required: true
+        default: "v5-apk"
+      titulo:
+        description: "Titulo del release"
+        required: true
+        default: "Personas v5"
+      asset_name:
+        description: "Nombre del archivo dentro del release"
+        required: true
+        default: "Personas-5.apk"
+      sha256:
+        description: "sha256 esperado del APK"
+        required: true
+        default: "803e48d5bfc8717646102e60db3d2937f9866a13c3c934a37f672949005a0b5e"
+      bytes:
+        description: "Tamano esperado en bytes"
+        required: true
+        default: "30291163"
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Traer el repositorio
+        uses: actions/checkout@v4
+
+      - name: Descargar el APK desde el enlace
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check gdown
+          gdown --fuzzy "${{ inputs.url }}" -O "${{ inputs.asset_name }}"
+
+      - name: Comprobar tamano y sha256 antes de publicar
+        run: |
+          set -euo pipefail
+          f="${{ inputs.asset_name }}"
+          real_bytes=$(stat -c%s "$f")
+          real_sha=$(sha256sum "$f" | cut -d' ' -f1)
+          echo "bytes: $real_bytes (esperado ${{ inputs.bytes }})"
+          echo "sha256: $real_sha (esperado ${{ inputs.sha256 }})"
+          if [ "$real_bytes" != "${{ inputs.bytes }}" ]; then
+            echo "ERROR: el tamano no coincide. No se publica nada."
+            exit 1
+          fi
+          if [ "$real_sha" != "${{ inputs.sha256 }}" ]; then
+            echo "ERROR: el sha256 no coincide. No se publica nada."
+            exit 1
+          fi
+          echo "$real_sha  $f" > SHA-PUBLICADO.txt
+
+      - name: Crear el release si no existe y subir el APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "El release $tag ya existe; solo se sube el archivo."
+          else
+            gh release create "$tag" --title "${{ inputs.titulo }}" --notes-file NOTAS-V5.md
+          fi
+          gh release upload "$tag" "${{ inputs.asset_name }}" --clobber
+
+      - name: Resumen
+        run: |
+          echo "Publicado ${{ inputs.asset_name }} en el release ${{ inputs.tag }}"
+          cat SHA-PUBLICADO.txt
